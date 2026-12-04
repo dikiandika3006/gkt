@@ -263,20 +263,24 @@ class ReportController extends Controller
         }
 
         $label = self::MONTHS[$month->month - 1].' '.$month->year;
+        $account = $data['cash_account']['name'] ?? 'Kas Umum';
 
         return $excel->download("laporan-bulanan-detail-{$month->format('Y-m')}.xlsx", [[
             'title' => 'Laporan '.$label,
-            'heading' => ['Laporan Keuangan Bulan '.$label, 'Pemasukan (kolom A–D) | Pengeluaran (kolom F–I)'],
+            'heading' => ['Laporan Keuangan Bulan '.$label.' – '.$account, 'Pemasukan (kolom A–D) | Pengeluaran (kolom F–I)'],
             'headers' => ['Tgl', 'Keterangan', 'Jumlah', 'Total', '', 'Tgl', 'Keterangan', 'Jumlah', 'Total'],
             'rows' => $rows,
             'money_from' => 2,
         ]]);
     }
 
-    /** Opsi Laporan Bulanan Detail (semua default aktif). @return array{initials: bool, groupAllowance: bool, hideClaimant: bool} */
+    /** Opsi Laporan Bulanan Detail (semua default aktif; tanpa rekening = kas umum). @return array{initials: bool, groupAllowance: bool, hideClaimant: bool, cashAccountId: ?int} */
     private function detailOptions(Request $request): array
     {
+        $data = $request->validate(['cash_account_id' => ['nullable', 'integer', 'exists:cash_accounts,id']]);
+
         return [
+            'cashAccountId' => isset($data['cash_account_id']) ? (int) $data['cash_account_id'] : null,
             'initials' => $request->boolean('initials', true),
             'groupAllowance' => $request->boolean('group_allowance', true),
             'hideClaimant' => $request->boolean('hide_claimant', true),

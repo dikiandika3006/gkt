@@ -73,7 +73,19 @@ export function YearInput({ value, onChange }: { value: number; onChange: (v: nu
   )
 }
 
-export function CashAccountFilter({ value, onChange, allowAll = true, onlyCash = false }: { value: string; onChange: (v: string) => void; allowAll?: boolean; onlyCash?: boolean }) {
+export function CashAccountFilter({
+  value,
+  onChange,
+  allowAll = true,
+  onlyCash = false,
+  allLabel = 'Semua kas (tanpa rekening pocket)',
+}: {
+  value: string
+  onChange: (v: string) => void
+  allowAll?: boolean
+  onlyCash?: boolean
+  allLabel?: string
+}) {
   const { data: cashAccounts = [] } = useCashAccounts()
   const options = cashAccounts.filter((c) => !onlyCash || c.type === 'cash').map((c) => ({ value: String(c.id), label: c.name }))
 
@@ -82,8 +94,8 @@ export function CashAccountFilter({ value, onChange, allowAll = true, onlyCash =
       <SelectField
         value={value}
         onChange={(v) => onChange(v === ALL ? '' : v)}
-        placeholder="Semua kas"
-        options={allowAll ? [{ value: ALL, label: 'Semua kas (tanpa rekening pocket)' }, ...options] : options}
+        placeholder={allowAll ? allLabel : 'Semua kas'}
+        options={allowAll ? [{ value: ALL, label: allLabel }, ...options] : options}
       />
     </Field>
   )

@@ -758,6 +758,7 @@ export interface MonthlyDetail {
   operational: { income: number; expense: number; net: number }
   income: MonthlyDetailGroup[]
   expense: MonthlyDetailGroup[]
+  cash_account: { id: number; name: string } | null
   natal_accounts: { id: number; name: string; opening_balance: number; income: number; expense: number; closing_balance: number }[]
 }
 

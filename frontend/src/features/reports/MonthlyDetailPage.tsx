@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { formatDate, formatRupiah } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { MonthlyDetail, MonthlyDetailGroup } from '@/types'
-import { DateInput, Field, ReportToolbar } from './components'
+import { CashAccountFilter, DateInput, Field, ReportToolbar } from './components'
 
 const money = (v: number) => (v < 0 ? `(${formatRupiah(-v)})` : formatRupiah(v))
 const num = 'px-1.5 py-0.5 text-right tabular-nums whitespace-nowrap'
@@ -75,7 +75,14 @@ export default function MonthlyDetailPage() {
   const [initials, setInitials] = useState(true)
   const [groupAllowance, setGroupAllowance] = useState(true)
   const [hideClaimant, setHideClaimant] = useState(true)
-  const params = { month, initials: initials ? 1 : 0, group_allowance: groupAllowance ? 1 : 0, hide_claimant: hideClaimant ? 1 : 0 }
+  const [cashAccountId, setCashAccountId] = useState('')
+  const params = {
+    month,
+    cash_account_id: cashAccountId || undefined,
+    initials: initials ? 1 : 0,
+    group_allowance: groupAllowance ? 1 : 0,
+    hide_claimant: hideClaimant ? 1 : 0,
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['reports', 'monthly-detail', params],
@@ -92,6 +99,7 @@ export default function MonthlyDetailPage() {
         <Field label="Bulan">
           <DateInput type="month" value={month} onChange={setMonth} />
         </Field>
+        <CashAccountFilter value={cashAccountId} onChange={setCashAccountId} allLabel="Kas Umum (tanpa Kas Natal & dana khusus)" />
         <div className="flex flex-col justify-end gap-1 self-end pb-1 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4 accent-primary" checked={initials} onChange={(e) => setInitials(e.target.checked)} />
@@ -119,6 +127,7 @@ export default function MonthlyDetailPage() {
                 <h2 className="text-lg font-bold uppercase tracking-wide">
                   Laporan Keuangan {data.header.church_name} – {monthLabel}
                 </h2>
+                {data.cash_account && <p className="font-semibold">{data.cash_account.name}</p>}
                 <p className="text-xs text-muted-foreground print:text-foreground">
                   Periode {formatDate(data.period.start_date, 'd MMMM yyyy')} s/d {formatDate(data.period.end_date, 'd MMMM yyyy')}
                 </p>

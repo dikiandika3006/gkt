@@ -9,6 +9,7 @@ use App\Models\CashAccountPocket;
 use App\Models\TitheMember;
 use App\Models\Transaction;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -468,18 +469,24 @@ class FinanceReportService
      * Kas Natal (kas bernama "Natal", rekening sendiri) dipisah ke kotak tersendiri dan tidak ikut kolom/saldo utama.
      * Mutasi antar kas umum saling meniadakan sehingga dibuang; mutasi ke/dari rekening lain (dana khusus, Kas Natal) tetap tampil
      * agar saldo awal + total pemasukan − total pengeluaran = saldo akhir.
+     * $cashAccountId diisi = laporan satu rekening saja (mis. Kas Natal); tanpa kotak Kas Natal.
      */
-    public function monthlyDetail(Carbon $month, bool $initials = true, bool $groupAllowance = true, bool $hideClaimant = true): array
+    public function monthlyDetail(Carbon $month, bool $initials = true, bool $groupAllowance = true, bool $hideClaimant = true, ?int $cashAccountId = null): array
     {
         $start = $month->copy()->startOfMonth()->startOfDay();
         $end = $month->copy()->endOfMonth()->endOfDay();
         $after = $end->copy()->addDay()->startOfDay();
 
-        $general = CashAccount::where('has_pockets', false)->orderBy('code')->get();
-        [$natalAccounts, $generalAccounts] = $general->partition(fn (CashAccount $a) => str_contains(mb_strtolower($a->name), 'natal'));
+        if ($cashAccountId) {
+            $generalAccounts = CashAccount::whereKey($cashAccountId)->get();
+            $natalAccounts = new EloquentCollection;
+        } else {
+            [$natalAccounts, $generalAccounts] = CashAccount::where('has_pockets', false)->orderBy('code')->get()
+                ->partition(fn (CashAccount $a) => str_contains(mb_strtolower($a->name), 'natal'));
+        }
         $sumBalance = fn (Carbon $before) => round((float) $generalAccounts->sum(fn (CashAccount $a) => $this->balance($a->id, $before)), 2);
 
-        $rows = $this->periodQuery($start, $end)
+        $rows = $this->periodQuery($start, $end, $cashAccountId)
             ->whereNotIn('transactions.cash_account_id', $natalAccounts->modelKeys())
             ->join('categories', 'categories.id', '=', 'transactions.category_id')
             ->select('transactions.id', 'transactions.date', 'transactions.type', 'transactions.amount', 'transactions.description', 'transactions.counterparty', 'transactions.transfer_group')
@@ -573,6 +580,7 @@ class FinanceReportService
         return [
             'month' => $start->format('Y-m'),
             'period' => ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()],
+            'cash_account' => $cashAccountId ? $generalAccounts->map(fn (CashAccount $a) => ['id' => $a->id, 'name' => $a->name])->first() : null,
             'opening_balance' => $sumBalance($start),
             'closing_balance' => $sumBalance($after),
             'total_income' => round((float) $income->sum('total'), 2),

@@ -150,6 +150,22 @@ class ReportTest extends TestCase
         $this->assertEquals(440_000, $data['total_income']);
         $this->assertEquals(295_000, $data['total_expense']);
         $this->assertEquals(1_645_000, $data['closing_balance']);
+        $this->assertNull($data['cash_account']);
+
+        // Satu rekening saja: Kas Natal dengan mutasi masuk dari kas umum, tanpa kotak Kas Natal.
+        $natal = $this->getJson("/api/reports/monthly-detail?month=2026-10&cash_account_id={$petty->id}")
+            ->assertOk()
+            ->assertJsonPath('cash_account.name', 'Kas Natal Umum 2026')
+            ->assertJsonPath('opening_balance', 0)
+            ->assertJsonPath('closing_balance', 70_000)
+            ->assertJsonPath('income.0.group', 'Mutasi Antar Rekening')
+            ->assertJsonPath('income.0.total', 70_000)
+            ->assertJsonCount(0, 'expense')
+            ->assertJsonCount(0, 'natal_accounts')
+            ->json();
+        $this->assertEquals($natal['opening_balance'] + $natal['total_income'] - $natal['total_expense'], $natal['closing_balance']);
+        $this->getJson('/api/reports/monthly-detail?month=2026-10&cash_account_id=999999')->assertUnprocessable();
+        $this->get("/api/reports/monthly-detail/export?month=2026-10&cash_account_id={$petty->id}")->assertOk();
         $this->assertEquals($data['opening_balance'] + $data['total_income'] - $data['total_expense'], $data['closing_balance']);
 
         $this->get('/api/reports/monthly-detail/export?month=2026-10')->assertOk();
