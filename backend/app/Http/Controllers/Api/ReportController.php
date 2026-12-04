@@ -62,7 +62,7 @@ class ReportController extends Controller
     public function monthlyDetail(Request $request, AppSettingService $settings): JsonResponse
     {
         return response()->json([
-            ...$this->report->monthlyDetail($this->month($request)),
+            ...$this->report->monthlyDetail($this->month($request), ...$this->detailOptions($request)),
             'header' => $settings->reportHeader(),
         ]);
     }
@@ -219,7 +219,7 @@ class ReportController extends Controller
     private function exportMonthlyDetail(Request $request, ExcelExportService $excel): StreamedResponse
     {
         $month = $this->month($request);
-        $data = $this->report->monthlyDetail($month);
+        $data = $this->report->monthlyDetail($month, ...$this->detailOptions($request));
 
         // Ratakan tiap sisi: judul kelompok, baris transaksi, total kelompok di kolom Total pada baris terakhir.
         $side = function ($groups): array {
@@ -228,7 +228,7 @@ class ReportController extends Controller
                 $lines[] = ['', $g['group'], null, null];
                 $last = count($g['rows']) - 1;
                 foreach ($g['rows'] as $i => $r) {
-                    $lines[] = [(int) substr($r['date'], 8, 2), $r['description'], $r['amount'], $i === $last ? $g['total'] : null];
+                    $lines[] = [$r['date'] ? (int) substr($r['date'], 8, 2) : '', $r['description'], $r['amount'], $i === $last ? $g['total'] : null];
                 }
             }
 
@@ -270,6 +270,16 @@ class ReportController extends Controller
             'rows' => $rows,
             'money_from' => 2,
         ]]);
+    }
+
+    /** Opsi Laporan Bulanan Detail (semua default aktif). @return array{initials: bool, groupAllowance: bool, hideClaimant: bool} */
+    private function detailOptions(Request $request): array
+    {
+        return [
+            'initials' => $request->boolean('initials', true),
+            'groupAllowance' => $request->boolean('group_allowance', true),
+            'hideClaimant' => $request->boolean('hide_claimant', true),
+        ];
     }
 
     private function exportCategories(Request $request, ExcelExportService $excel): StreamedResponse
