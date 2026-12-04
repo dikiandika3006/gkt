@@ -463,6 +463,93 @@ class FinanceReportService
     }
 
     /**
+     * Laporan bulanan rinci per transaksi (kas umum), dua kolom pemasukan | pengeluaran dikelompokkan per kelompok kategori.
+     * Mutasi antar kas umum saling meniadakan sehingga dibuang; mutasi ke/dari rekening dana khusus tetap tampil
+     * agar saldo awal + total pemasukan − total pengeluaran = saldo akhir.
+     */
+    public function monthlyDetail(Carbon $month): array
+    {
+        $start = $month->copy()->startOfMonth()->startOfDay();
+        $end = $month->copy()->endOfMonth()->endOfDay();
+        $after = $end->copy()->addDay()->startOfDay();
+
+        $rows = $this->periodQuery($start, $end)
+            ->join('categories', 'categories.id', '=', 'transactions.category_id')
+            ->select('transactions.id', 'transactions.date', 'transactions.type', 'transactions.amount', 'transactions.description', 'transactions.transfer_group')
+            ->addSelect('categories.code as category_code', 'categories.name as category_name', 'categories.group as category_group', 'categories.nature as category_nature')
+            ->orderBy('categories.code')
+            ->orderBy('transactions.date')
+            ->orderBy('transactions.id')
+            ->get();
+
+        // Grup transfer yang kedua kakinya ada di kas umum = perpindahan internal, tidak mengubah saldo gabungan.
+        $internalTransfers = $rows->where('category_nature', CategoryNature::Transfer->value)
+            ->whereNotNull('transfer_group')
+            ->groupBy('transfer_group')
+            ->filter(fn (Collection $legs) => $legs->pluck('type')->map(fn ($t) => $this->typeValue($t))->unique()->count() === 2)
+            ->keys();
+        $rows = $rows->reject(fn ($r) => $r->transfer_group !== null && $internalTransfers->contains($r->transfer_group));
+
+        $section = function (TransactionType $type) use ($rows): Collection {
+            $label = fn ($r) => match ($r->category_nature) {
+                CategoryNature::Operational->value => $r->category_group ?: $r->category_name,
+                CategoryNature::Transfer->value => 'Mutasi Dana Khusus',
+                default => 'Titipan & Pinjaman',
+            };
+            $order = fn ($r) => match ($r->category_nature) {
+                CategoryNature::Operational->value => 0,
+                CategoryNature::Transfer->value => 2,
+                default => 1,
+            };
+
+            return $rows->filter(fn ($r) => $this->typeValue($r->type) === $type->value)
+                ->groupBy($label)
+                ->map(fn (Collection $g, string $group) => [
+                    'group' => $group,
+                    'order' => $order($g->first()),
+                    'code' => $g->first()->category_code,
+                    'total' => round((float) $g->sum('amount'), 2),
+                    'rows' => $g->map(fn ($r) => [
+                        'id' => $r->id,
+                        'date' => Carbon::parse($r->date)->toDateString(),
+                        'description' => trim((string) $r->description) !== '' ? $r->description : $r->category_name,
+                        'category' => $r->category_name,
+                        'amount' => round((float) $r->amount, 2),
+                    ])->values(),
+                ])
+                ->sortBy([['order', 'asc'], ['code', 'asc']])
+                ->map(fn (array $g) => collect($g)->except(['order', 'code'])->all())
+                ->values();
+        };
+
+        $income = $section(TransactionType::Income);
+        $expense = $section(TransactionType::Expense);
+
+        return [
+            'month' => $start->format('Y-m'),
+            'period' => ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()],
+            'opening_balance' => $this->balance(null, $start),
+            'closing_balance' => $this->balance(null, $after),
+            'total_income' => round((float) $income->sum('total'), 2),
+            'total_expense' => round((float) $expense->sum('total'), 2),
+            'operational' => collect($this->totals($start, $end))->only(['income', 'expense', 'net'])->all(),
+            'income' => $income,
+            'expense' => $expense,
+            'pocket_accounts' => CashAccount::where('has_pockets', true)->orderBy('code')->get()
+                ->map(fn (CashAccount $a) => [
+                    'id' => $a->id,
+                    'name' => $a->name,
+                    'closing_balance' => $this->balance($a->id, $after),
+                    'pockets' => $this->pocketSummary($a->id, $start, $end)
+                        ->filter(fn (array $p) => $p['is_active'] || $p['closing_balance'] != 0)
+                        ->map(fn (array $p) => collect($p)->only(['id', 'name', 'closing_balance'])->all())
+                        ->values(),
+                ])
+                ->values(),
+        ];
+    }
+
+    /**
      * Posisi dana per tanggal: total uang di semua kas, dipilah menjadi dana khusus (rekening ber-pocket),
      * titipan yang belum disalurkan, utang pinjaman, dan sisanya = dana bebas (operasional).
      * Pinjaman bersih negatif = uang gereja dipinjamkan (piutang, ditampilkan sebagai informasi).
