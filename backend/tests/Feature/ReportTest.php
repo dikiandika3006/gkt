@@ -182,6 +182,10 @@ class ReportTest extends TestCase
         $expenseRows = collect($default['expense'])->firstWhere('group', 'Pengeluaran')['rows'];
         $this->assertContains('Claim Nota Xenia', array_column($expenseRows, 'description'));
         $this->assertNotContains('Viatikum', array_column($expenseRows, 'category'));
+        $dates = array_column($expenseRows, 'date');
+        $sorted = $dates;
+        sort($sorted);
+        $this->assertSame($sorted, $dates);
 
         $raw = $this->getJson('/api/reports/monthly-detail?month=2026-10&initials=0&group_allowance=0&hide_claimant=0')->assertOk()->json();
         $this->assertContains('Perpuluhan Budi Santoso Wijaya', array_column(collect($raw['income'])->firstWhere('group', 'Perpuluhan')['rows'], 'description'));

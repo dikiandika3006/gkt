@@ -517,7 +517,10 @@ class FinanceReportService
                 'category' => $c->first()->category_name,
                 'amount' => round((float) $c->sum('amount'), 2),
             ])->values()
-            : $g->map($line)->values();
+            : $g->map($line)
+                // Pengeluaran diurutkan per tanggal dalam kelompoknya (pemasukan tetap per kategori lalu tanggal).
+                ->when($type === TransactionType::Expense, fn (Collection $c) => $c->sortBy([['date', 'asc'], ['id', 'asc']]))
+                ->values();
 
         $section = function (TransactionType $type) use ($rows, $lines, $groupAllowance, $allowanceGroup): Collection {
             $label = fn ($r) => match ($r->category_nature) {
