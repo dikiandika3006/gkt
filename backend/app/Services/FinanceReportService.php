@@ -465,7 +465,8 @@ class FinanceReportService
 
     /**
      * Laporan bulanan rinci per transaksi (kas umum), dua kolom pemasukan | pengeluaran dikelompokkan per kelompok kategori.
-     * Mutasi antar kas umum saling meniadakan sehingga dibuang; mutasi ke/dari rekening dana khusus tetap tampil
+     * Kas Natal (kas bernama "Natal", rekening sendiri) dipisah ke kotak tersendiri dan tidak ikut kolom/saldo utama.
+     * Mutasi antar kas umum saling meniadakan sehingga dibuang; mutasi ke/dari rekening lain (dana khusus, Kas Natal) tetap tampil
      * agar saldo awal + total pemasukan − total pengeluaran = saldo akhir.
      */
     public function monthlyDetail(Carbon $month, bool $initials = true, bool $groupAllowance = true, bool $hideClaimant = true): array
@@ -474,7 +475,12 @@ class FinanceReportService
         $end = $month->copy()->endOfMonth()->endOfDay();
         $after = $end->copy()->addDay()->startOfDay();
 
+        $general = CashAccount::where('has_pockets', false)->orderBy('code')->get();
+        [$natalAccounts, $generalAccounts] = $general->partition(fn (CashAccount $a) => str_contains(mb_strtolower($a->name), 'natal'));
+        $sumBalance = fn (Carbon $before) => round((float) $generalAccounts->sum(fn (CashAccount $a) => $this->balance($a->id, $before)), 2);
+
         $rows = $this->periodQuery($start, $end)
+            ->whereNotIn('transactions.cash_account_id', $natalAccounts->modelKeys())
             ->join('categories', 'categories.id', '=', 'transactions.category_id')
             ->select('transactions.id', 'transactions.date', 'transactions.type', 'transactions.amount', 'transactions.description', 'transactions.counterparty', 'transactions.transfer_group')
             ->addSelect('categories.code as category_code', 'categories.name as category_name', 'categories.group as category_group', 'categories.nature as category_nature')
@@ -527,7 +533,7 @@ class FinanceReportService
                 CategoryNature::Operational->value => $groupAllowance && $type === TransactionType::Expense && str_contains(mb_strtolower($r->category_name), 'viatikum')
                     ? $allowanceGroup
                     : ($r->category_group ?: $r->category_name),
-                CategoryNature::Transfer->value => 'Mutasi Dana Khusus',
+                CategoryNature::Transfer->value => 'Mutasi Antar Rekening',
                 default => 'Titipan & Pinjaman',
             };
             $order = fn ($r) => match ($r->category_nature) {
@@ -552,27 +558,47 @@ class FinanceReportService
 
         $income = $section(TransactionType::Income);
         $expense = $section(TransactionType::Expense);
+        $operational = fn (TransactionType $type) => round((float) $rows
+            ->filter(fn ($r) => $r->category_nature === CategoryNature::Operational->value && $this->typeValue($r->type) === $type->value)
+            ->sum('amount'), 2);
+        $operationalIn = $operational(TransactionType::Income);
+        $operationalOut = $operational(TransactionType::Expense);
+
+        $natalMutations = $this->periodQuery($start, $end)
+            ->whereIn('transactions.cash_account_id', $natalAccounts->modelKeys())
+            ->selectRaw('cash_account_id, transactions.type as type, SUM(transactions.amount) as total')
+            ->groupBy('cash_account_id', 'transactions.type')
+            ->get();
 
         return [
             'month' => $start->format('Y-m'),
             'period' => ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()],
-            'opening_balance' => $this->balance(null, $start),
-            'closing_balance' => $this->balance(null, $after),
+            'opening_balance' => $sumBalance($start),
+            'closing_balance' => $sumBalance($after),
             'total_income' => round((float) $income->sum('total'), 2),
             'total_expense' => round((float) $expense->sum('total'), 2),
-            'operational' => collect($this->totals($start, $end))->only(['income', 'expense', 'net'])->all(),
+            'operational' => ['income' => $operationalIn, 'expense' => $operationalOut, 'net' => round($operationalIn - $operationalOut, 2)],
             'income' => $income,
             'expense' => $expense,
-            'pocket_accounts' => CashAccount::where('has_pockets', true)->orderBy('code')->get()
-                ->map(fn (CashAccount $a) => [
-                    'id' => $a->id,
-                    'name' => $a->name,
-                    'closing_balance' => $this->balance($a->id, $after),
-                    'pockets' => $this->pocketSummary($a->id, $start, $end)
-                        ->filter(fn (array $p) => $p['is_active'] || $p['closing_balance'] != 0)
-                        ->map(fn (array $p) => collect($p)->only(['id', 'name', 'closing_balance'])->all())
-                        ->values(),
-                ])
+            // Kas Natal (rekening sendiri): ringkasan mutasi per kas, terpisah dari kas umum.
+            'natal_accounts' => $natalAccounts
+                ->map(function (CashAccount $a) use ($natalMutations, $start, $after) {
+                    $sum = fn (TransactionType $type) => round((float) $natalMutations
+                        ->filter(fn ($r) => (int) $r->cash_account_id === $a->id && $this->typeValue($r->type) === $type->value)
+                        ->sum('total'), 2);
+
+                    return [
+                        'id' => $a->id,
+                        'name' => $a->name,
+                        'is_active' => $a->is_active,
+                        'opening_balance' => $this->balance($a->id, $start),
+                        'income' => $sum(TransactionType::Income),
+                        'expense' => $sum(TransactionType::Expense),
+                        'closing_balance' => $this->balance($a->id, $after),
+                    ];
+                })
+                ->filter(fn (array $a) => $a['is_active'] || $a['opening_balance'] != 0 || $a['income'] != 0 || $a['expense'] != 0)
+                ->map(fn (array $a) => collect($a)->except('is_active')->all())
                 ->values(),
         ];
     }
