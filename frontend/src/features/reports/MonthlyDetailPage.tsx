@@ -84,7 +84,7 @@ export default function MonthlyDetailPage() {
 
   const monthLabel = formatDate(`${month}-01`, 'MMMM yyyy')
   const monthName = formatDate(`${month}-01`, 'MMMM')
-  const pockets = data?.pocket_accounts.flatMap((a) => (a.pockets.length > 0 ? a.pockets : [{ id: a.id, name: a.name, closing_balance: a.closing_balance }])) ?? []
+  const natal = data?.natal_accounts ?? []
 
   return (
     <>
@@ -155,23 +155,33 @@ export default function MonthlyDetailPage() {
                   </tbody>
                 </table>
 
-                {pockets.length > 0 && (
-                  <table className="w-full max-w-sm">
+                {natal.map((a) => (
+                  <table key={a.id} className="w-full max-w-sm self-start border border-foreground/60">
                     <tbody>
-                      <tr>
-                        <td colSpan={2} className="pb-1 font-semibold">
-                          Saldo Dana Khusus
+                      <tr className="border-b border-foreground/60">
+                        <td colSpan={2} className="px-2 py-1 font-semibold">
+                          {a.name}
                         </td>
                       </tr>
-                      {pockets.map((p) => (
-                        <tr key={p.id}>
-                          <td className="py-0.5">{p.name}</td>
-                          <td className={num}>{money(p.closing_balance)}</td>
-                        </tr>
-                      ))}
+                      <tr>
+                        <td className="px-2 pt-1">Saldo awal</td>
+                        <td className={cn(num, 'pt-1')}>{money(a.opening_balance)}</td>
+                      </tr>
+                      <tr>
+                        <td className="px-2">Masuk</td>
+                        <td className={num}>{money(a.income)}</td>
+                      </tr>
+                      <tr>
+                        <td className="px-2">Keluar</td>
+                        <td className={num}>{money(a.expense)}</td>
+                      </tr>
+                      <tr className="border-t border-foreground/60 font-semibold">
+                        <td className="px-2 py-1">Saldo akhir</td>
+                        <td className={cn(num, 'py-1')}>{money(a.closing_balance)}</td>
+                      </tr>
                     </tbody>
                   </table>
-                )}
+                ))}
               </div>
 
               <section className="mt-2 grid grid-cols-2 gap-8 text-center text-sm break-inside-avoid">

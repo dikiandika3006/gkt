@@ -251,12 +251,13 @@ class ReportController extends Controller
             ['Total Pengeluaran', $data['total_expense']],
             ['Saldo Akhir', $data['closing_balance']],
         ];
-        $funds = [];
-        foreach ($data['pocket_accounts'] as $acc) {
-            foreach ($acc['pockets'] as $p) {
-                $funds[] = [$p['name'], $p['closing_balance']];
-            }
-        }
+        $funds = collect($data['natal_accounts'])->flatMap(fn ($a) => [
+            [$a['name'], null],
+            ['Saldo awal', $a['opening_balance']],
+            ['Masuk', $a['income']],
+            ['Keluar', $a['expense']],
+            ['Saldo akhir', $a['closing_balance']],
+        ])->all();
         foreach (range(0, max(count($summary), count($funds)) - 1) as $i) {
             $rows[] = ['', $summary[$i][0] ?? '', null, $summary[$i][1] ?? null, '', '', $funds[$i][0] ?? '', null, $funds[$i][1] ?? null];
         }

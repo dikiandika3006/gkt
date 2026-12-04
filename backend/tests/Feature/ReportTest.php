@@ -112,7 +112,7 @@ class ReportTest extends TestCase
 
     public function test_monthly_detail_lists_transactions_per_group_and_balances(): void
     {
-        $petty = CashAccount::factory()->create(['opening_balance' => 0]);
+        $petty = CashAccount::factory()->create(['name' => 'Kas Natal Umum 2026', 'opening_balance' => 0]);
         $special = CashAccount::factory()->create(['has_pockets' => true, 'opening_balance' => 0]);
         $pocket = $special->pockets()->create(['name' => 'Dana Kematian', 'opening_balance' => 0]);
         $titipan = Category::factory()->nature(CategoryNature::Titipan)->create(['name' => 'Titipan Bantuan', 'group' => 'Titipan']);
@@ -121,6 +121,8 @@ class ReportTest extends TestCase
         $base = ['date' => '2026-10-15', 'from_cash_account_id' => $this->cash->id, 'description' => 'Pindah dana'];
         $transfers = app(TransferService::class);
         $transfers->create([...$base, 'to_cash_account_id' => $petty->id, 'amount' => 70_000], null);
+        // Antar kas umum: saling meniadakan, tidak tampil.
+        $transfers->create([...$base, 'to_cash_account_id' => CashAccount::factory()->create(['name' => 'Kas Kecil', 'opening_balance' => 0])->id, 'amount' => 10_000], null);
         $transfers->create([...$base, 'to_cash_account_id' => $special->id, 'to_pocket_id' => $pocket->id, 'amount' => 25_000], null);
 
         $data = $this->getJson('/api/reports/monthly-detail?month=2026-10')
@@ -133,16 +135,21 @@ class ReportTest extends TestCase
             ->assertJsonPath('income.1.group', 'Titipan & Pinjaman')
             ->assertJsonPath('income.1.rows.0.description', 'Titipan Bantuan')
             ->assertJsonPath('expense.0.group', 'Pengeluaran')
-            ->assertJsonPath('expense.1.group', 'Mutasi Dana Khusus')
-            ->assertJsonPath('expense.1.total', 25_000)
+            ->assertJsonPath('expense.1.group', 'Mutasi Antar Rekening')
+            ->assertJsonPath('expense.1.total', 95_000)
             ->assertJsonCount(2, 'expense')
-            ->assertJsonPath('pocket_accounts.0.pockets.0.name', 'Dana Kematian')
-            ->assertJsonPath('pocket_accounts.0.pockets.0.closing_balance', 25_000)
+            ->assertJsonCount(1, 'natal_accounts')
+            ->assertJsonPath('natal_accounts.0.name', 'Kas Natal Umum 2026')
+            ->assertJsonPath('natal_accounts.0.opening_balance', 0)
+            ->assertJsonPath('natal_accounts.0.income', 70_000)
+            ->assertJsonPath('natal_accounts.0.expense', 0)
+            ->assertJsonPath('natal_accounts.0.closing_balance', 70_000)
             ->assertJsonPath('header.signers.0.title', 'Bendahara')
             ->json();
 
         $this->assertEquals(440_000, $data['total_income']);
-        $this->assertEquals(225_000, $data['total_expense']);
+        $this->assertEquals(295_000, $data['total_expense']);
+        $this->assertEquals(1_645_000, $data['closing_balance']);
         $this->assertEquals($data['opening_balance'] + $data['total_income'] - $data['total_expense'], $data['closing_balance']);
 
         $this->get('/api/reports/monthly-detail/export?month=2026-10')->assertOk();
