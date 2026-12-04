@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/PageHeader'
+import { api } from '@/lib/api'
 import { formatDate } from '@/lib/format'
+import type { SystemStatus } from '@/types'
 import { APP_NAME, CHANGELOG, RULES } from './about'
 import { BackupDialog } from './BackupDialog'
 import { DatabaseStatusCard } from './DatabaseStatusCard'
@@ -11,6 +14,13 @@ import { DatabaseStatusCard } from './DatabaseStatusCard'
 /** Setting → About: info aplikasi, aturan sistem, dan riwayat perubahan. */
 export default function AboutPage() {
   const latest = CHANGELOG[0]
+  // Jam deploy dari server (sama dengan kartu Status Database); lokal tanpa file deploy → tanggal changelog.
+  const status = useQuery({
+    queryKey: ['system-status'],
+    queryFn: async () => (await api.get<SystemStatus>('/system/status')).data,
+  })
+  const deployedAt = status.data?.deployed_at
+  const lastUpdate = deployedAt ? formatDate(deployedAt, 'd MMM yyyy, HH:mm') : latest ? formatDate(latest.date) : '-'
   // Form rahasia Backup & Restore: Alt+F7 (halaman ini khusus admin).
   const [backupOpen, setBackupOpen] = useState(false)
   useEffect(() => {
@@ -31,7 +41,7 @@ export default function AboutPage() {
       <div className="grid max-w-4xl gap-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <Info label="Aplikasi" value={APP_NAME} />
-          <Info label="Pembaruan terakhir" value={latest ? formatDate(latest.date) : '-'} />
+          <Info label="Pembaruan terakhir" value={lastUpdate} />
           <Info label="Jumlah pembaruan" value={`${CHANGELOG.length} catatan`} />
         </div>
 
