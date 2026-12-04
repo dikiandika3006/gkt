@@ -10,6 +10,7 @@ use App\Models\CashAccount;
 use App\Models\Category;
 use App\Models\OfferingFund;
 use App\Models\OfferingReport;
+use App\Models\PeriodLock;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\OfferingReportService;
@@ -261,6 +262,90 @@ class OfferingReportTest extends TestCase
             ->assertJsonPath('month_summary.total_offering', 800_000 + 7_494_500);
 
         $this->getJson('/api/offering-reports?year=2026&month=9')->assertJsonCount(0, 'data');
+    }
+
+    /** Rekap dengan baris Natal per pemberi + satu mutasi gabungan Rp490.000 yang sudah tertaut. @return array{0: int, 1: Transaction, 2: array<int, int>} */
+    private function christmasSetup(): array
+    {
+        $line = fn (string $name, int $amount) => ['section' => 'lainnya', 'label' => 'Natal', 'name' => $name, 'amount' => $amount];
+        $id = $this->postJson('/api/offering-reports', $this->payload(['lines' => [
+            ['section' => 'ibadah', 'label' => 'Persembahan Syukur KU I', 'name' => null, 'amount' => 1_000_000],
+            $line('NN', 20_000), $line('E.N', 100_000), $line('Kel. Ev Fiktif', 300_000), $line('NN', 70_000),
+            ['section' => 'pengeluaran', 'label' => 'Bunga', 'name' => null, 'amount' => 50_000],
+        ]]))->json('data.id');
+
+        $natal = $this->deposit('2026-10-26', 490_000);
+        $natal->update(['bank_ref' => 'REF-NATAL', 'bank_description' => 'TRSF NATAL']);
+        $ibadah = $this->deposit('2026-10-26', 1_000_000);
+        $this->putJson("/api/offering-reports/{$id}/transactions", ['transaction_ids' => [$natal->id, $ibadah->id]])
+            ->assertJsonPath('data.summary.status', 'cocok');
+
+        $lines = OfferingReport::findOrFail($id)->lines()->orderBy('sort_order')->orderBy('id')->get()->mapWithKeys(fn ($l) => [(int) $l->amount => $l->id])->all();
+
+        return [$id, $natal->fresh(), $lines];
+    }
+
+    public function test_split_mutation_follows_report_lines(): void
+    {
+        [$id, $natal, $lines] = $this->christmasSetup();
+        $natalLines = [$lines[20_000], $lines[100_000], $lines[300_000], $lines[70_000]];
+
+        $res = $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => $natalLines])
+            ->assertOk()
+            ->assertJsonCount(4, 'transaction_ids')
+            ->assertJsonPath('transaction_ids.0', $natal->id)
+            ->assertJsonPath('data.summary.status', 'cocok')
+            ->assertJsonPath('data.summary.matched', 1_490_000)
+            ->assertJsonCount(5, 'data.transactions');
+
+        $pieces = Transaction::whereIn('id', $res->json('transaction_ids'))->orderBy('id')->get();
+        $this->assertSame(['Natal (NN)', 'Natal (E.N)', 'Natal (Kel. Ev Fiktif)', 'Natal (NN)'], $pieces->pluck('description')->all());
+        $this->assertEquals([20_000, 100_000, 300_000, 70_000], $pieces->pluck('amount')->map(fn ($a) => (float) $a)->all());
+        $this->assertSame(['REF-NATAL'], $pieces->pluck('bank_ref')->unique()->values()->all());
+        $this->assertSame([$natal->category_id], $pieces->pluck('category_id')->unique()->values()->all());
+        $this->assertSame(['2026-10-26'], $pieces->map(fn ($t) => $t->date->toDateString())->unique()->values()->all());
+        $this->assertEquals(490_000, (float) Transaction::where('bank_ref', 'REF-NATAL')->sum('amount'));
+    }
+
+    public function test_split_rejects_wrong_total_expense_line_and_transfer(): void
+    {
+        [$id, $natal, $lines] = $this->christmasSetup();
+
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => [$lines[20_000], $lines[100_000]]])
+            ->assertJsonValidationErrors('line_ids')
+            ->assertJsonPath('errors.line_ids.0', 'Total baris dipilih Rp 120.000, sedangkan mutasi Rp 490.000. Harus sama.');
+
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => [$lines[50_000], $lines[100_000], $lines[300_000], $lines[20_000], $lines[70_000]]])
+            ->assertJsonValidationErrors('line_ids');
+
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => [$lines[20_000]]])
+            ->assertJsonValidationErrors('line_ids');
+
+        $transfer = $this->deposit('2026-10-27', 490_000, 'transfer');
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$transfer->id}/split", ['line_ids' => [$lines[20_000], $lines[100_000], $lines[300_000], $lines[70_000]]])
+            ->assertJsonValidationErrors('transaction');
+
+        // Mutasi yang sudah tertaut ke rekap lain ditolak.
+        $other = $this->postJson('/api/offering-reports', $this->payload(['service_date' => '2026-11-01', 'period_start' => '2026-10-30', 'period_end' => '2026-11-05']))->json('data.id');
+        $this->postJson("/api/offering-reports/{$other}/transactions/{$natal->id}/split", ['line_ids' => [$lines[20_000], $lines[100_000], $lines[300_000], $lines[70_000]]])
+            ->assertJsonValidationErrors('transaction');
+
+        $this->assertSame(1, Transaction::where('bank_ref', 'REF-NATAL')->count());
+    }
+
+    public function test_split_blocked_in_locked_month_and_for_viewer(): void
+    {
+        [$id, $natal, $lines] = $this->christmasSetup();
+        $natalLines = [$lines[20_000], $lines[100_000], $lines[300_000], $lines[70_000]];
+
+        PeriodLock::create(['month' => '2026-10']);
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => $natalLines])
+            ->assertJsonValidationErrors('date');
+        $this->assertEquals(490_000, (float) $natal->fresh()->amount);
+        $this->assertSame(1, Transaction::where('bank_ref', 'REF-NATAL')->count());
+
+        Sanctum::actingAs(User::factory()->create(['role' => UserRole::Viewer]));
+        $this->postJson("/api/offering-reports/{$id}/transactions/{$natal->id}/split", ['line_ids' => $natalLines])->assertForbidden();
     }
 
     public function test_viewer_can_read_only_and_sekretariat_has_no_access(): void

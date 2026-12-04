@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, ArrowRightLeft, Loader2, Pencil, Printer, Save, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRightLeft, Loader2, Pencil, Printer, Save, Split, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,6 +18,7 @@ import { formatDate, formatRupiah } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { OfferingCandidate, OfferingReport } from '@/types'
 import { STATUS } from './utils'
+import { SplitDialog } from './SplitDialog'
 import { WartaSheet } from './WartaSheet'
 
 export default function OfferingDetailPage() {
@@ -122,7 +123,8 @@ function Crosscheck({ report, canWrite, onSaved }: { report: OfferingReport; can
   // null = belum diubah → pakai keterangan tersimpan.
   const [noteDraft, setNoteDraft] = useState<string | null>(null)
   const [noteError, setNoteError] = useState<string | null>(null)
-  const note = noteDraft ?? report.difference_note ?? ''
+  const [splitTx, setSplitTx] = useState<OfferingCandidate | null>(null)
+  const note =noteDraft ?? report.difference_note ?? ''
 
   const candidates = useQuery({
     queryKey: ['offering-reports', 'candidates', report.id, range],
@@ -314,20 +316,21 @@ function Crosscheck({ report, canWrite, onSaved }: { report: OfferingReport; can
               <TableHead className={canWrite ? '' : 'pl-4'}>Tanggal</TableHead>
               <TableHead>Keterangan bank</TableHead>
               <TableHead>Kategori</TableHead>
-              <TableHead className="pr-4 text-right">Jumlah</TableHead>
+              <TableHead className={canWrite ? 'text-right' : 'pr-4 text-right'}>Jumlah</TableHead>
+              {canWrite && <TableHead className="w-10 pr-4" />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {candidates.isLoading && (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={canWrite ? 6 : 4} className="py-8 text-center text-muted-foreground">
                   Memuat...
                 </TableCell>
               </TableRow>
             )}
             {!candidates.isLoading && rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={canWrite ? 6 : 4} className="py-8 text-center text-muted-foreground">
                   Belum ada mutasi masuk pada rentang ini. Import mutasi bank dulu di menu Mutasi.
                 </TableCell>
               </TableRow>
@@ -345,7 +348,23 @@ function Crosscheck({ report, canWrite, onSaved }: { report: OfferingReport; can
                   {r.counterparty && <div className="truncate text-xs text-muted-foreground">{r.counterparty}</div>}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{r.category}</TableCell>
-                <TableCell className="pr-4 text-right tabular-nums">{formatRupiah(r.amount)}</TableCell>
+                <TableCell className={cn('text-right tabular-nums', !canWrite && 'pr-4')}>{formatRupiah(r.amount)}</TableCell>
+                {canWrite && (
+                  <TableCell className="pr-4">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title="Pecah sesuai rekap"
+                      aria-label={`Pecah ${r.number} sesuai rekap`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSplitTx(r)
+                      }}
+                    >
+                      <Split />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -355,12 +374,27 @@ function Crosscheck({ report, canWrite, onSaved }: { report: OfferingReport; can
                 <TableCell colSpan={canWrite ? 4 : 3} className="pl-4">
                   Total dipilih
                 </TableCell>
-                <TableCell className="pr-4 text-right tabular-nums">{formatRupiah(chosenTotal)}</TableCell>
+                <TableCell className={cn('text-right tabular-nums', !canWrite && 'pr-4')}>{formatRupiah(chosenTotal)}</TableCell>
+                {canWrite && <TableCell />}
               </TableRow>
             </TableFooter>
           )}
         </Table>
       </Card>
+
+      <SplitDialog
+        report={report}
+        transaction={splitTx}
+        churchId={churchId}
+        onOpenChange={(open) => !open && setSplitTx(null)}
+        onSplit={(fresh, originalId, ids) => {
+          setSplitTx(null)
+          // Pilihan lokal yang belum disimpan: pecahan ikut terpilih bila mutasi aslinya terpilih.
+          if (selected?.has(originalId)) setSelected(new Set([...selected, ...ids]))
+          onSaved(fresh)
+          candidates.refetch()
+        }}
+      />
     </>
   )
 }
