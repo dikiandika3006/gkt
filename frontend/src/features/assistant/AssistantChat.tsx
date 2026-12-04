@@ -73,7 +73,7 @@ export function AssistantChat() {
       <Button
         onClick={() => setOpen(true)}
         aria-label="Tanya Keuangan"
-        className="fixed right-4 bottom-4 z-40 h-12 gap-2 rounded-full px-4 shadow-lg sm:right-6 sm:bottom-6"
+        className="fixed right-4 bottom-4 z-40 h-12 print:hidden gap-2 rounded-full px-4 shadow-lg sm:right-6 sm:bottom-6"
       >
         <MessageCircleQuestion className="size-5" />
         <span className="hidden sm:inline">Tanya Keuangan</span>

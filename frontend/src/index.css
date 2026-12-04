@@ -138,3 +138,31 @@
     @apply font-sans;
     }
 }
+/* Cetak / PDF: hanya isi halaman (tanpa menu, header, tombol mengambang), A4 portrait. */
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"],
+  [data-slot="sidebar-inset"] > header {
+    display: none !important;
+  }
+  [data-slot="sidebar-wrapper"],
+  [data-slot="sidebar-inset"],
+  [data-slot="sidebar-inset"] > main {
+    min-height: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  [data-slot="table-container"] {
+    overflow: visible !important;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
