@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\SystemUpdateFailed;
 use Illuminate\Database\Migrations\Migrator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -49,7 +50,10 @@ class SystemUpdateService
         return [
             'database' => $database,
             'deployed_commit' => $deployed,
+            // Waktu file penanda diterima/ditulis di server = jam deploy masuk & jam Update Database terakhir.
+            'deployed_at' => $this->fileTime($this->deployedCommitPath()),
             'last_applied_commit' => $applied,
+            'last_applied_at' => $this->fileTime($this->lastAppliedPath()),
             'pending_migrations' => $pending,
             'routes_cached' => app()->routesAreCached(),
             'config_cached' => app()->configurationIsCached(),
@@ -107,6 +111,13 @@ class SystemUpdateService
         $ran = $migrator->repositoryExists() ? $migrator->getRepository()->getRan() : [];
 
         return array_values(array_diff($files, $ran));
+    }
+
+    private function fileTime(string $path): ?string
+    {
+        clearstatcache(true, $path);
+
+        return is_file($path) ? Carbon::createFromTimestamp((int) filemtime($path), config('app.timezone'))->toIso8601String() : null;
     }
 
     private function readFile(string $path): ?string

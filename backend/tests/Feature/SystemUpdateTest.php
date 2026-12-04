@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\User;
 use App\Services\SystemUpdateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -71,13 +72,15 @@ class SystemUpdateTest extends TestCase
             ->assertOk()
             ->assertJsonPath('pending_migrations', ['2026_11_20_110000_add_difference_note_to_offering_reports_table'])
             ->assertJsonPath('deployed_commit', 'abc1234')
+            ->assertJsonPath('deployed_at', Carbon::createFromTimestamp(filemtime($this->deployedPath), config('app.timezone'))->toIso8601String())
             ->assertJsonPath('needs_update', true);
 
         $this->postJson('/api/system/update')
             ->assertOk()
             ->assertJsonPath('backup', null)
             ->assertJsonPath('status.needs_update', false)
-            ->assertJsonPath('status.last_applied_commit', 'abc1234');
+            ->assertJsonPath('status.last_applied_commit', 'abc1234')
+            ->assertJsonPath('status.last_applied_at', fn ($v) => is_string($v) && $v !== '');
 
         $this->assertTrue(Schema::hasColumn('offering_reports', 'difference_note'));
         $this->assertSame('abc1234', file_get_contents($this->appliedPath));

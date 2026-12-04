@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { api, errorMessage } from '@/lib/api'
+import { formatDate } from '@/lib/format'
 import type { SystemStatus, SystemUpdateResult } from '@/types'
 
 /** Status database & tombol Update Database (sama seperti post-deploy.sh: backup → migrate → refresh cache). */
@@ -40,6 +41,7 @@ export function DatabaseStatusCard() {
 
   const s = status.data
   const short = (sha: string | null) => (sha ? sha.slice(0, 7) : '-')
+  const when = (iso: string) => formatDate(iso, 'd MMM yyyy, HH:mm')
 
   return (
     <Card>
@@ -83,9 +85,11 @@ export function DatabaseStatusCard() {
               <Row label="Migrasi tertunda">{s.pending_migrations.length === 0 ? 'Tidak ada' : `${s.pending_migrations.length} migrasi`}</Row>
               <Row label="Versi deploy">
                 <span className="font-mono">{short(s.deployed_commit)}</span>
+                {s.deployed_at && <span className="text-muted-foreground"> · {when(s.deployed_at)}</span>}
               </Row>
               <Row label="Terakhir diterapkan">
                 <span className="font-mono">{short(s.last_applied_commit)}</span>
+                {s.last_applied_at && <span className="text-muted-foreground"> · {when(s.last_applied_at)}</span>}
               </Row>
               <Row label="Cache route">{s.routes_cached ? 'Aktif' : 'Tidak'}</Row>
               <Row label="Cache konfigurasi">{s.config_cached ? 'Aktif' : 'Tidak'}</Row>

@@ -520,7 +520,9 @@ export interface NameSuggestion {
 export interface SystemStatus {
   database: { ok: boolean; driver: string; name: string; error: string | null }
   deployed_commit: string | null
+  deployed_at: string | null
   last_applied_commit: string | null
+  last_applied_at: string | null
   pending_migrations: string[]
   routes_cached: boolean
   config_cached: boolean
