@@ -123,6 +123,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/reports/monthly', [ReportController::class, 'monthly']);
         Route::get('/reports/categories', [ReportController::class, 'categories']);
         Route::get('/reports/monthly-statement', [ReportController::class, 'monthlyStatement']);
+        Route::get('/reports/monthly-detail', [ReportController::class, 'monthlyDetail']);
         Route::get('/reports/budget', [ExtendedReportController::class, 'budget']);
         Route::get('/reports/fund-position', [ExtendedReportController::class, 'fundPosition']);
         Route::get('/reports/deposits-loans', [ExtendedReportController::class, 'depositsLoans']);
@@ -142,7 +143,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/reports/secretariat', [ReportController::class, 'secretariat'])->middleware('permission:report_secretariat,view');
     Route::get('/reports/donors', [ExtendedReportController::class, 'donors'])->middleware('permission:report_donors,view');
     Route::get('/reports/{name}/export', [ReportController::class, 'export'])
-        ->whereIn('name', ['cash-flow', 'monthly', 'categories', 'secretariat', 'monthly-statement', 'budget', 'fund-position', 'deposits-loans', 'comparison', 'offering-trend', 'donors', 'annual'])
+        ->whereIn('name', ['cash-flow', 'monthly', 'categories', 'secretariat', 'monthly-statement', 'monthly-detail', 'budget', 'fund-position', 'deposits-loans', 'comparison', 'offering-trend', 'donors', 'annual'])
         ->middleware('permission:reports|report_secretariat|report_donors,view');
 
     // Master data.

@@ -739,6 +739,26 @@ export interface StatementAccount {
   closing_balance: number
 }
 
+export interface MonthlyDetailGroup {
+  group: string
+  total: number
+  rows: { id: number; date: string; description: string; category: string; amount: number }[]
+}
+
+export interface MonthlyDetail {
+  month: string
+  period: Period
+  header: ReportHeader
+  opening_balance: number
+  closing_balance: number
+  total_income: number
+  total_expense: number
+  operational: { income: number; expense: number; net: number }
+  income: MonthlyDetailGroup[]
+  expense: MonthlyDetailGroup[]
+  pocket_accounts: { id: number; name: string; closing_balance: number; pockets: { id: number; name: string; closing_balance: number }[] }[]
+}
+
 export interface MonthlyStatement {
   month: string
   period: Period

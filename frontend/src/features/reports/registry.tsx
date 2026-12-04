@@ -49,6 +49,15 @@ export const REPORTS: ReportEntry[] = [
     page: lazy(() => import('./MonthlyStatementPage')),
   },
   {
+    slug: 'bulanan-detail',
+    label: 'Laporan Bulanan Detail',
+    description: 'Rincian per transaksi satu bulan: pemasukan & pengeluaran berdampingan per kelompok, saldo awal/akhir dan dana khusus',
+    section: 'Bulanan',
+    icon: ClipboardList,
+    module: 'reports',
+    page: lazy(() => import('./MonthlyDetailPage')),
+  },
+  {
     slug: 'rekap-bulanan',
     label: 'Rekap Bulanan',
     description: 'Ringkasan per bulan dan matriks kelompok/kategori × bulan',

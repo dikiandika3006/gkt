@@ -58,6 +58,15 @@ class ReportController extends Controller
         ]);
     }
 
+    /** Laporan bulanan rinci per transaksi (pemasukan | pengeluaran berdampingan). */
+    public function monthlyDetail(Request $request, AppSettingService $settings): JsonResponse
+    {
+        return response()->json([
+            ...$this->report->monthlyDetail($this->month($request)),
+            'header' => $settings->reportHeader(),
+        ]);
+    }
+
     /** Analisa pengeluaran operasional per kategori (peringkat). */
     public function categories(Request $request): JsonResponse
     {
@@ -92,6 +101,7 @@ class ReportController extends Controller
             'categories' => $this->exportCategories($request, $excel),
             'secretariat' => $this->exportSecretariat($request, $excel),
             'monthly-statement' => $this->exportMonthlyStatement($request, $excel),
+            'monthly-detail' => $this->exportMonthlyDetail($request, $excel),
             'budget', 'fund-position', 'deposits-loans', 'comparison', 'offering-trend', 'donors', 'annual' => app(ExtendedReportController::class)->export($request, $excel, $name),
             default => abort(404, 'Laporan tidak dikenal.'),
         };
@@ -204,6 +214,62 @@ class ReportController extends Controller
             ['title' => 'Kas Umum', 'heading' => $heading, 'headers' => ['Uraian', 'Kategori', 'Jumlah'], 'rows' => $rows, 'money_from' => 2],
             ['title' => 'Posisi Kas', 'heading' => $heading, 'headers' => ['Kas / Rekening', 'Pocket', 'Saldo Awal', 'Masuk', 'Keluar', 'Saldo Akhir'], 'rows' => $accountRows, 'money_from' => 2],
         ]);
+    }
+
+    private function exportMonthlyDetail(Request $request, ExcelExportService $excel): StreamedResponse
+    {
+        $month = $this->month($request);
+        $data = $this->report->monthlyDetail($month);
+
+        // Ratakan tiap sisi: judul kelompok, baris transaksi, total kelompok di kolom Total pada baris terakhir.
+        $side = function ($groups): array {
+            $lines = [];
+            foreach ($groups as $g) {
+                $lines[] = ['', $g['group'], null, null];
+                $last = count($g['rows']) - 1;
+                foreach ($g['rows'] as $i => $r) {
+                    $lines[] = [(int) substr($r['date'], 8, 2), $r['description'], $r['amount'], $i === $last ? $g['total'] : null];
+                }
+            }
+
+            return $lines;
+        };
+        $in = $side($data['income']);
+        $out = $side($data['expense']);
+        $blank = ['', '', null, null];
+
+        $rows = [];
+        foreach (range(0, max(count($in), count($out), 1) - 1) as $i) {
+            $rows[] = [...($in[$i] ?? $blank), '', ...($out[$i] ?? $blank)];
+        }
+        $rows[] = ['', 'Total Pemasukan', null, $data['total_income'], '', '', 'Total Pengeluaran', null, $data['total_expense']];
+        $rows[] = [];
+
+        $summary = [
+            ['Saldo Awal', $data['opening_balance']],
+            ['Total Pemasukan', $data['total_income']],
+            ['Total Pengeluaran', $data['total_expense']],
+            ['Saldo Akhir', $data['closing_balance']],
+        ];
+        $funds = [];
+        foreach ($data['pocket_accounts'] as $acc) {
+            foreach ($acc['pockets'] as $p) {
+                $funds[] = [$p['name'], $p['closing_balance']];
+            }
+        }
+        foreach (range(0, max(count($summary), count($funds)) - 1) as $i) {
+            $rows[] = ['', $summary[$i][0] ?? '', null, $summary[$i][1] ?? null, '', '', $funds[$i][0] ?? '', null, $funds[$i][1] ?? null];
+        }
+
+        $label = self::MONTHS[$month->month - 1].' '.$month->year;
+
+        return $excel->download("laporan-bulanan-detail-{$month->format('Y-m')}.xlsx", [[
+            'title' => 'Laporan '.$label,
+            'heading' => ['Laporan Keuangan Bulan '.$label, 'Pemasukan (kolom A–D) | Pengeluaran (kolom F–I)'],
+            'headers' => ['Tgl', 'Keterangan', 'Jumlah', 'Total', '', 'Tgl', 'Keterangan', 'Jumlah', 'Total'],
+            'rows' => $rows,
+            'money_from' => 2,
+        ]]);
     }
 
     private function exportCategories(Request $request, ExcelExportService $excel): StreamedResponse

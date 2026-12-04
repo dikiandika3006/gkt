@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Enums\CategoryNature;
 use App\Enums\TransactionType;
 use App\Models\CashAccount;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\TransferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -105,5 +107,43 @@ class ReportTest extends TestCase
             ->assertJsonPath('header.signers.0.title', 'Bendahara');
 
         $this->get('/api/reports/monthly-statement/export?month=2026-10')->assertOk();
+    }
+
+    public function test_monthly_detail_lists_transactions_per_group_and_balances(): void
+    {
+        $petty = CashAccount::factory()->create(['opening_balance' => 0]);
+        $special = CashAccount::factory()->create(['has_pockets' => true, 'opening_balance' => 0]);
+        $pocket = $special->pockets()->create(['name' => 'Dana Kematian', 'opening_balance' => 0]);
+        $titipan = Category::factory()->nature(CategoryNature::Titipan)->create(['name' => 'Titipan Bantuan', 'group' => 'Titipan']);
+        Transaction::factory()->create(['date' => '2026-10-20', 'type' => TransactionType::Income, 'category_id' => $titipan->id, 'cash_account_id' => $this->cash->id, 'amount' => 40_000, 'description' => '']);
+
+        $base = ['date' => '2026-10-15', 'from_cash_account_id' => $this->cash->id, 'description' => 'Pindah dana'];
+        $transfers = app(TransferService::class);
+        $transfers->create([...$base, 'to_cash_account_id' => $petty->id, 'amount' => 70_000], null);
+        $transfers->create([...$base, 'to_cash_account_id' => $special->id, 'to_pocket_id' => $pocket->id, 'amount' => 25_000], null);
+
+        $data = $this->getJson('/api/reports/monthly-detail?month=2026-10')
+            ->assertOk()
+            ->assertJsonPath('month', '2026-10')
+            ->assertJsonPath('opening_balance', 1_500_000)
+            ->assertJsonPath('income.0.group', 'Persembahan Syukur')
+            ->assertJsonPath('income.0.total', 400_000)
+            ->assertJsonCount(2, 'income.0.rows')
+            ->assertJsonPath('income.1.group', 'Titipan & Pinjaman')
+            ->assertJsonPath('income.1.rows.0.description', 'Titipan Bantuan')
+            ->assertJsonPath('expense.0.group', 'Pengeluaran')
+            ->assertJsonPath('expense.1.group', 'Mutasi Dana Khusus')
+            ->assertJsonPath('expense.1.total', 25_000)
+            ->assertJsonCount(2, 'expense')
+            ->assertJsonPath('pocket_accounts.0.pockets.0.name', 'Dana Kematian')
+            ->assertJsonPath('pocket_accounts.0.pockets.0.closing_balance', 25_000)
+            ->assertJsonPath('header.signers.0.title', 'Bendahara')
+            ->json();
+
+        $this->assertEquals(440_000, $data['total_income']);
+        $this->assertEquals(225_000, $data['total_expense']);
+        $this->assertEquals($data['opening_balance'] + $data['total_income'] - $data['total_expense'], $data['closing_balance']);
+
+        $this->get('/api/reports/monthly-detail/export?month=2026-10')->assertOk();
     }
 }
