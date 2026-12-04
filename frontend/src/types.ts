@@ -742,7 +742,7 @@ export interface StatementAccount {
 export interface MonthlyDetailGroup {
   group: string
   total: number
-  rows: { id: number; date: string; description: string; category: string; amount: number }[]
+  rows: { id: number; date: string | null; description: string; category: string; amount: number }[]
 }
 
 export interface MonthlyDetail {

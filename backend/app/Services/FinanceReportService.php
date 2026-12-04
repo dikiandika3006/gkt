@@ -6,6 +6,7 @@ use App\Enums\CategoryNature;
 use App\Enums\TransactionType;
 use App\Models\CashAccount;
 use App\Models\CashAccountPocket;
+use App\Models\TitheMember;
 use App\Models\Transaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -467,7 +468,7 @@ class FinanceReportService
      * Mutasi antar kas umum saling meniadakan sehingga dibuang; mutasi ke/dari rekening dana khusus tetap tampil
      * agar saldo awal + total pemasukan − total pengeluaran = saldo akhir.
      */
-    public function monthlyDetail(Carbon $month): array
+    public function monthlyDetail(Carbon $month, bool $initials = true, bool $groupAllowance = true, bool $hideClaimant = true): array
     {
         $start = $month->copy()->startOfMonth()->startOfDay();
         $end = $month->copy()->endOfMonth()->endOfDay();
@@ -475,7 +476,7 @@ class FinanceReportService
 
         $rows = $this->periodQuery($start, $end)
             ->join('categories', 'categories.id', '=', 'transactions.category_id')
-            ->select('transactions.id', 'transactions.date', 'transactions.type', 'transactions.amount', 'transactions.description', 'transactions.transfer_group')
+            ->select('transactions.id', 'transactions.date', 'transactions.type', 'transactions.amount', 'transactions.description', 'transactions.counterparty', 'transactions.transfer_group')
             ->addSelect('categories.code as category_code', 'categories.name as category_name', 'categories.group as category_group', 'categories.nature as category_nature')
             ->orderBy('categories.code')
             ->orderBy('transactions.date')
@@ -490,9 +491,39 @@ class FinanceReportService
             ->keys();
         $rows = $rows->reject(fn ($r) => $r->transfer_group !== null && $internalTransfers->contains($r->transfer_group));
 
-        $section = function (TransactionType $type) use ($rows): Collection {
+        // Nama pemberi yang terdaftar di master perpuluhan → label nomor/alias.
+        $donors = $initials
+            ? TitheMember::get(['code', 'name', 'alias'])->mapWithKeys(fn (TitheMember $m) => [mb_strtolower(trim($m->name)) => $m->label])
+            : collect();
+        $allowanceGroup = $rows->first(fn ($r) => str_contains(mb_strtolower((string) $r->category_group), 'tunjangan'))?->category_group ?? 'Tunjangan';
+
+        $line = fn ($r) => [
+            'id' => $r->id,
+            'date' => Carbon::parse($r->date)->toDateString(),
+            'description' => match (true) {
+                $initials && $this->typeValue($r->type) === TransactionType::Income->value => $this->donorLabel($r->description, $r->counterparty, $r->category_name, $donors),
+                $hideClaimant && $this->typeValue($r->type) === TransactionType::Expense->value => $this->stripClaimant($r->description, $r->category_name),
+                default => trim((string) $r->description) !== '' ? $r->description : $r->category_name,
+            },
+            'category' => $r->category_name,
+            'amount' => round((float) $r->amount, 2),
+        ];
+        // Kelompok tunjangan (termasuk viatikum) diringkas menjadi satu baris per kategori (Hamba Tuhan / Pekerja Gereja / Viatikum).
+        $lines = fn (Collection $g, string $group, TransactionType $type) => $groupAllowance && $type === TransactionType::Expense && str_contains(mb_strtolower($group), 'tunjangan')
+            ? $g->groupBy('category_code')->sortKeys()->map(fn (Collection $c) => [
+                'id' => $c->first()->id,
+                'date' => null,
+                'description' => $c->first()->category_name,
+                'category' => $c->first()->category_name,
+                'amount' => round((float) $c->sum('amount'), 2),
+            ])->values()
+            : $g->map($line)->values();
+
+        $section = function (TransactionType $type) use ($rows, $lines, $groupAllowance, $allowanceGroup): Collection {
             $label = fn ($r) => match ($r->category_nature) {
-                CategoryNature::Operational->value => $r->category_group ?: $r->category_name,
+                CategoryNature::Operational->value => $groupAllowance && $type === TransactionType::Expense && str_contains(mb_strtolower($r->category_name), 'viatikum')
+                    ? $allowanceGroup
+                    : ($r->category_group ?: $r->category_name),
                 CategoryNature::Transfer->value => 'Mutasi Dana Khusus',
                 default => 'Titipan & Pinjaman',
             };
@@ -509,13 +540,7 @@ class FinanceReportService
                     'order' => $order($g->first()),
                     'code' => $g->first()->category_code,
                     'total' => round((float) $g->sum('amount'), 2),
-                    'rows' => $g->map(fn ($r) => [
-                        'id' => $r->id,
-                        'date' => Carbon::parse($r->date)->toDateString(),
-                        'description' => trim((string) $r->description) !== '' ? $r->description : $r->category_name,
-                        'category' => $r->category_name,
-                        'amount' => round((float) $r->amount, 2),
-                    ])->values(),
+                    'rows' => $lines($g, $group, $type),
                 ])
                 ->sortBy([['order', 'asc'], ['code', 'asc']])
                 ->map(fn (array $g) => collect($g)->except(['order', 'code'])->all())
@@ -719,6 +744,40 @@ class FinanceReportService
         }
 
         return $keys;
+    }
+
+    /**
+     * Nama pemberi yang terdaftar di master perpuluhan diganti label nomor/alias ("Perpuluhan Lidya Liem" → "Perpuluhan 002/LL").
+     * Nama di luar master atau kode yang sudah diinput dibiarkan apa adanya.
+     *
+     * @param  Collection<string, string>  $donors  nama (huruf kecil) → label
+     */
+    private function donorLabel(?string $description, ?string $counterparty, string $categoryName, Collection $donors): string
+    {
+        $description = trim((string) $description);
+        $name = trim((string) $counterparty);
+        $label = $donors[mb_strtolower($name)] ?? null;
+
+        if ($name === '' || $label === null) {
+            return $description !== '' ? $description : $categoryName;
+        }
+
+        return $description !== '' && str_contains($description, $name)
+            ? str_replace($name, $label, $description)
+            : $categoryName.' '.$label;
+    }
+
+    /**
+     * Keterangan pengeluaran tanpa nama pengklaim: awalan "LPJ <nomor>: " dan teks mulai dari gelar/sapaan dibuang
+     * ("LPJ PD-202611-0001: Claim Nota Xenia Ev. Daniel" → "Claim Nota Xenia").
+     */
+    private function stripClaimant(?string $description, string $categoryName): string
+    {
+        $text = preg_replace('/^LPJ\s+\S+:\s*/u', '', trim((string) $description));
+        $text = preg_replace('/\s*\b(?:Ev|Lz|Pdt|Pnt|Dkn|Bpk|Bp|Sdri|Sdr)\b\.?(?:\s.*)?$/iu', '', $text);
+        $text = trim((string) $text, " \t-–,:");
+
+        return $text !== '' ? $text : $categoryName;
     }
 
     private function typeValue(mixed $type): string

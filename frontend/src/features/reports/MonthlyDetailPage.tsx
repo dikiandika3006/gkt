@@ -48,7 +48,7 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
             </tr>
             {g.rows.map((r, i) => (
               <tr key={r.id} className="border-b border-dotted border-foreground/20">
-                <td className={cn(cell, 'text-center tabular-nums')}>{Number(r.date.slice(8, 10))}</td>
+                <td className={cn(cell, 'text-center tabular-nums')}>{r.date ? Number(r.date.slice(8, 10)) : ''}</td>
                 <td className={cell}>{r.description}</td>
                 <td className={cn(cell, num)}>{money(r.amount)}</td>
                 <td className={cn(cell, num)}>{i === g.rows.length - 1 ? money(g.total) : ''}</td>
@@ -72,10 +72,14 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
 /** Laporan keuangan bulanan rinci per transaksi, pemasukan & pengeluaran berdampingan (siap cetak). */
 export default function MonthlyDetailPage() {
   const [month, setMonth] = useState(() => format(subMonths(new Date(), 1), 'yyyy-MM'))
+  const [initials, setInitials] = useState(true)
+  const [groupAllowance, setGroupAllowance] = useState(true)
+  const [hideClaimant, setHideClaimant] = useState(true)
+  const params = { month, initials: initials ? 1 : 0, group_allowance: groupAllowance ? 1 : 0, hide_claimant: hideClaimant ? 1 : 0 }
 
   const { data, isLoading } = useQuery({
-    queryKey: ['reports', 'monthly-detail', month],
-    queryFn: async () => (await api.get<MonthlyDetail>('/reports/monthly-detail', { params: { month } })).data,
+    queryKey: ['reports', 'monthly-detail', params],
+    queryFn: async () => (await api.get<MonthlyDetail>('/reports/monthly-detail', { params })).data,
   })
 
   const monthLabel = formatDate(`${month}-01`, 'MMMM yyyy')
@@ -84,10 +88,24 @@ export default function MonthlyDetailPage() {
 
   return (
     <>
-      <ReportToolbar exportName="monthly-detail" exportParams={{ month }} filename={`laporan-bulanan-detail-${month}.xlsx`}>
+      <ReportToolbar exportName="monthly-detail" exportParams={params} filename={`laporan-bulanan-detail-${month}.xlsx`}>
         <Field label="Bulan">
           <DateInput type="month" value={month} onChange={setMonth} />
         </Field>
+        <div className="flex flex-col justify-end gap-1 self-end pb-1 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={initials} onChange={(e) => setInitials(e.target.checked)} />
+            Tampilkan inisial pemberi (nomor/alias master)
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={groupAllowance} onChange={(e) => setGroupAllowance(e.target.checked)} />
+            Gabungkan tunjangan & viatikum per kategori
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={hideClaimant} onChange={(e) => setHideClaimant(e.target.checked)} />
+            Sembunyikan nama pengklaim
+          </label>
+        </div>
         <p className="self-center text-xs text-muted-foreground">Nama gereja & penandatangan diatur di menu Setting.</p>
       </ReportToolbar>
 

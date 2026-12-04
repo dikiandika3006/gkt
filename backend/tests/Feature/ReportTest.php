@@ -6,6 +6,7 @@ use App\Enums\CategoryNature;
 use App\Enums\TransactionType;
 use App\Models\CashAccount;
 use App\Models\Category;
+use App\Models\TitheMember;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransferService;
@@ -143,6 +144,53 @@ class ReportTest extends TestCase
         $this->assertEquals(440_000, $data['total_income']);
         $this->assertEquals(225_000, $data['total_expense']);
         $this->assertEquals($data['opening_balance'] + $data['total_income'] - $data['total_expense'], $data['closing_balance']);
+
+        $this->get('/api/reports/monthly-detail/export?month=2026-10')->assertOk();
+    }
+
+    public function test_monthly_detail_display_options(): void
+    {
+        TitheMember::factory()->create(['code' => 7, 'name' => 'Budi Santoso Wijaya', 'alias' => 'BSW']);
+        $tithe = Category::factory()->create(['code' => '4-100', 'name' => 'Perpuluhan', 'group' => 'Perpuluhan']);
+        $pastor = Category::factory()->expense()->create(['code' => '5-100', 'name' => 'Tunjangan Hamba Tuhan', 'group' => 'Tunjangan']);
+        $worker = Category::factory()->expense()->create(['code' => '5-110', 'name' => 'Tunjangan Pekerja Gereja', 'group' => 'Tunjangan']);
+        $viaticum = Category::factory()->expense()->create(['code' => '5-230', 'name' => 'Viatikum', 'group' => 'Pengeluaran']);
+        $fuel = Category::factory()->expense()->create(['code' => '5-240', 'name' => 'Biaya BBM', 'group' => 'Pengeluaran']);
+        $make = fn (Category $c, TransactionType $type, ?string $who, int $amount, ?string $description = null) => Transaction::factory()->create([
+            'date' => '2026-10-05', 'type' => $type, 'category_id' => $c->id, 'cash_account_id' => $this->cash->id,
+            'amount' => $amount, 'counterparty' => $who, 'description' => $description ?? "{$c->name} {$who}",
+        ]);
+        $make($tithe, TransactionType::Income, 'Budi Santoso Wijaya', 100_000);
+        $make($tithe, TransactionType::Income, 'Anis Wahyuningsih', 75_000);
+        $make($tithe, TransactionType::Income, '127/YKSW', 50_000);
+        $make($pastor, TransactionType::Expense, 'Lz Andreas', 300_000);
+        $make($pastor, TransactionType::Expense, 'Dapen Lz Andreas', 60_000);
+        $make($worker, TransactionType::Expense, 'Yohanes Koster', 90_000);
+        $make($viaticum, TransactionType::Expense, 'Pdt. Sia', 40_000);
+        $make($fuel, TransactionType::Expense, null, 35_000, 'LPJ PD-202610-0001: Claim Nota Xenia Ev. Daniel');
+
+        $default = $this->getJson('/api/reports/monthly-detail?month=2026-10')->assertOk()->json();
+        $titheRows = collect($default['income'])->firstWhere('group', 'Perpuluhan')['rows'];
+        $this->assertEqualsCanonicalizing(['Perpuluhan 007/BSW', 'Perpuluhan Anis Wahyuningsih', 'Perpuluhan 127/YKSW'], array_column($titheRows, 'description'));
+        $allowance = collect($default['expense'])->firstWhere('group', 'Tunjangan');
+        $this->assertSame(
+            [['Tunjangan Hamba Tuhan', 360_000], ['Tunjangan Pekerja Gereja', 90_000], ['Viatikum', 40_000]],
+            array_map(fn ($r) => [$r['description'], (int) $r['amount']], $allowance['rows']),
+        );
+        $this->assertNull($allowance['rows'][0]['date']);
+        $this->assertEquals(490_000, $allowance['total']);
+        $expenseRows = collect($default['expense'])->firstWhere('group', 'Pengeluaran')['rows'];
+        $this->assertContains('Claim Nota Xenia', array_column($expenseRows, 'description'));
+        $this->assertNotContains('Viatikum', array_column($expenseRows, 'category'));
+
+        $raw = $this->getJson('/api/reports/monthly-detail?month=2026-10&initials=0&group_allowance=0&hide_claimant=0')->assertOk()->json();
+        $this->assertContains('Perpuluhan Budi Santoso Wijaya', array_column(collect($raw['income'])->firstWhere('group', 'Perpuluhan')['rows'], 'description'));
+        $this->assertCount(3, collect($raw['expense'])->firstWhere('group', 'Tunjangan')['rows']);
+        $rawExpense = array_column(collect($raw['expense'])->firstWhere('group', 'Pengeluaran')['rows'], 'description');
+        $this->assertContains('LPJ PD-202610-0001: Claim Nota Xenia Ev. Daniel', $rawExpense);
+        $this->assertContains('Viatikum Pdt. Sia', $rawExpense);
+        $this->assertEquals($default['closing_balance'], $raw['closing_balance']);
+        $this->assertEquals($default['total_expense'], $raw['total_expense']);
 
         $this->get('/api/reports/monthly-detail/export?month=2026-10')->assertOk();
     }
