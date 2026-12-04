@@ -594,6 +594,7 @@ class ComposerStaticInit34f13c942ff727d6f3abba16cf3f2274
         'App\\Http\\Requests\\FundReportItemRequest' => __DIR__ . '/../..' . '/app/Http/Requests/FundReportItemRequest.php',
         'App\\Http\\Requests\\FundRequestRequest' => __DIR__ . '/../..' . '/app/Http/Requests/FundRequestRequest.php',
         'App\\Http\\Requests\\OfferingReportRequest' => __DIR__ . '/../..' . '/app/Http/Requests/OfferingReportRequest.php',
+        'App\\Http\\Requests\\OfferingSplitRequest' => __DIR__ . '/../..' . '/app/Http/Requests/OfferingSplitRequest.php',
         'App\\Http\\Requests\\PeriodLockRequest' => __DIR__ . '/../..' . '/app/Http/Requests/PeriodLockRequest.php',
         'App\\Http\\Requests\\PermissionRequest' => __DIR__ . '/../..' . '/app/Http/Requests/PermissionRequest.php',
         'App\\Http\\Requests\\RecurringExpenseRequest' => __DIR__ . '/../..' . '/app/Http/Requests/RecurringExpenseRequest.php',

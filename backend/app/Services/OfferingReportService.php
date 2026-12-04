@@ -222,6 +222,75 @@ class OfferingReportService
     }
 
     /**
+     * Pecah satu mutasi masuk gabungan menjadi beberapa mutasi sesuai baris rekap (mis. Natal per pemberi).
+     * Mutasi asli dipakai untuk baris pertama; sisanya mutasi baru dengan tanggal, kas, kategori & data bank yang sama.
+     * Total tidak berubah, jadi saldo dan status crosscheck tetap.
+     *
+     * @param  array<int, int>  $lineIds
+     * @return array<int, int> id mutasi hasil pecahan (urut baris rekap)
+     */
+    public function splitTransaction(OfferingReport $report, Transaction $transaction, array $lineIds, int $userId): array
+    {
+        $transaction->loadMissing('category');
+        if ($transaction->type !== TransactionType::Income || $transaction->isManaged() || $transaction->category?->nature === CategoryNature::Transfer) {
+            throw ValidationException::withMessages(['transaction' => 'Hanya mutasi masuk biasa (bukan mutasi antar kas/LPJ) yang bisa dipecah.']);
+        }
+
+        $usedElsewhere = DB::table('offering_report_transactions')
+            ->where('transaction_id', $transaction->id)
+            ->where('offering_report_id', '!=', $report->id)
+            ->exists();
+        if ($usedElsewhere) {
+            throw ValidationException::withMessages(['transaction' => 'Mutasi ini sudah dipakai di rekap persembahan lain.']);
+        }
+
+        $lines = $report->lines()->whereIn('id', $lineIds)->orderBy('sort_order')->orderBy('id')->get();
+        if ($lines->count() !== count($lineIds) || $lines->contains(fn (OfferingReportLine $l) => ! $l->section->isOffering())) {
+            throw ValidationException::withMessages(['line_ids' => 'Baris rekap tidak valid (harus baris persembahan pada rekap ini).']);
+        }
+
+        $total = round((float) $lines->sum('amount'), 2);
+        $amount = round((float) $transaction->amount, 2);
+        if (abs($total - $amount) >= 0.01) {
+            $fmt = fn (float $v) => 'Rp '.number_format($v, 0, ',', '.');
+            throw ValidationException::withMessages(['line_ids' => "Total baris dipilih {$fmt($total)}, sedangkan mutasi {$fmt($amount)}. Harus sama."]);
+        }
+
+        return DB::transaction(function () use ($report, $transaction, $lines, $userId) {
+            Transaction::lockNumbering();
+            $linked = $report->transactions()->where('transactions.id', $transaction->id)->exists();
+            $description = fn (OfferingReportLine $l) => self::lineText($l->label, $l->name);
+
+            $first = $lines->shift();
+            $transaction->update(['amount' => $first->amount, 'description' => $description($first)]);
+            $ids = [$transaction->id];
+
+            foreach ($lines as $line) {
+                $ids[] = Transaction::create([
+                    ...$transaction->only([
+                        'date', 'type', 'category_id', 'cash_account_id', 'pocket_id', 'counterparty', 'reference', 'notes', 'bank_ref', 'bank_description',
+                    ]),
+                    'amount' => $line->amount,
+                    'description' => $description($line),
+                    'created_by' => $userId,
+                ])->id;
+            }
+
+            if ($linked) {
+                $report->transactions()->syncWithoutDetaching($ids);
+            }
+
+            return $ids;
+        });
+    }
+
+    /** Teks baris seperti di warta: "Natal (NN)", atau label/nama saja bila salah satunya kosong. */
+    public static function lineText(?string $label, ?string $name): string
+    {
+        return $label && $name ? "{$label} ({$name})" : (string) ($label ?: $name);
+    }
+
+    /**
      * Template rekap untuk tanggal ibadah: baris tetap Persembahan Ibadah
      * (Persembahan Syukur per kebaktian + QRIS → Rekening Utama, lalu pos minggu ini per kebaktian → rekening pos).
      */

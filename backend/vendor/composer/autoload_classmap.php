@@ -77,6 +77,7 @@ return array(
     'App\\Http\\Requests\\FundReportItemRequest' => $baseDir . '/app/Http/Requests/FundReportItemRequest.php',
     'App\\Http\\Requests\\FundRequestRequest' => $baseDir . '/app/Http/Requests/FundRequestRequest.php',
     'App\\Http\\Requests\\OfferingReportRequest' => $baseDir . '/app/Http/Requests/OfferingReportRequest.php',
+    'App\\Http\\Requests\\OfferingSplitRequest' => $baseDir . '/app/Http/Requests/OfferingSplitRequest.php',
     'App\\Http\\Requests\\PeriodLockRequest' => $baseDir . '/app/Http/Requests/PeriodLockRequest.php',
     'App\\Http\\Requests\\PermissionRequest' => $baseDir . '/app/Http/Requests/PermissionRequest.php',
     'App\\Http\\Requests\\RecurringExpenseRequest' => $baseDir . '/app/Http/Requests/RecurringExpenseRequest.php',

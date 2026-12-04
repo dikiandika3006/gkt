@@ -85,6 +85,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('permission:offerings,manage')->group(function () {
         Route::apiResource('offering-reports', OfferingReportController::class)->only(['store', 'update', 'destroy']);
         Route::put('/offering-reports/{offering_report}/transactions', [OfferingReportController::class, 'syncTransactions']);
+        Route::post('/offering-reports/{offering_report}/transactions/{transaction}/split', [OfferingReportController::class, 'split']);
         Route::put('/offering-settings', [OfferingSettingController::class, 'update']);
     });
 

@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\OfferingReportRequest;
+use App\Http\Requests\OfferingSplitRequest;
 use App\Http\Resources\OfferingReportResource;
 use App\Models\OfferingReport;
+use App\Models\Transaction;
 use App\Services\OfferingReportService;
+use App\Services\PermissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -116,5 +119,17 @@ class OfferingReportController extends Controller
         $this->service->syncTransactions($offeringReport, $data['transaction_ids'], $data['difference_note'] ?? null);
 
         return new OfferingReportResource($this->service->load($offeringReport->fresh()));
+    }
+
+    /** Pecah mutasi gabungan (mis. Natal) menjadi beberapa mutasi sesuai baris rekap. */
+    public function split(OfferingSplitRequest $request, OfferingReport $offeringReport, Transaction $transaction, PermissionService $permissions): JsonResponse
+    {
+        $permissions->ensureCashAccess($request->user(), [$transaction->cash_account_id]);
+        $ids = $this->service->splitTransaction($offeringReport, $transaction, $request->validated('line_ids'), $request->user()->id);
+
+        return response()->json([
+            'transaction_ids' => $ids,
+            'data' => (new OfferingReportResource($this->service->load($offeringReport->fresh())))->resolve($request),
+        ]);
     }
 }
