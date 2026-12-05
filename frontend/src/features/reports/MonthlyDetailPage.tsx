@@ -19,7 +19,7 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
     <table className="w-full border border-foreground/60 text-sm print:text-[11px]">
       <thead>
         <tr className="border-b border-foreground/60 bg-muted/60 print:bg-transparent">
-          <th colSpan={4} className="py-1 font-bold uppercase tracking-wide">
+          <th colSpan={3} className="py-1 font-bold uppercase tracking-wide">
             {title}
           </th>
         </tr>
@@ -27,13 +27,12 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
           <th className={cn(cell, 'w-8 text-center')}>Tgl</th>
           <th className={cn(cell, 'text-left')}>Keterangan</th>
           <th className={cn(cell, 'w-28 text-right')}>Jumlah</th>
-          <th className={cn(cell, 'w-28 text-right')}>Total</th>
         </tr>
       </thead>
       <tbody>
         {groups.length === 0 && (
           <tr>
-            <td colSpan={4} className="py-3 text-center text-muted-foreground">
+            <td colSpan={3} className="py-3 text-center text-muted-foreground">
               Tidak ada transaksi
             </td>
           </tr>
@@ -44,16 +43,21 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
               <td className={cell} />
               <td className={cell}>{g.group}</td>
               <td className={cell} />
-              <td className={cell} />
             </tr>
-            {g.rows.map((r, i) => (
+            {g.rows.map((r) => (
               <tr key={r.id} className="border-b border-dotted border-foreground/20">
                 <td className={cn(cell, 'text-center tabular-nums')}>{r.date ? Number(r.date.slice(8, 10)) : ''}</td>
                 <td className={cell}>{r.description}</td>
                 <td className={cn(cell, num)}>{money(r.amount)}</td>
-                <td className={cn(cell, num)}>{i === g.rows.length - 1 ? money(g.total) : ''}</td>
               </tr>
             ))}
+            {g.rows.length > 1 && (
+              <tr className="border-b border-foreground/30 font-semibold">
+                <td className={cell} />
+                <td className={cn(cell, 'text-right')}>Total {g.group}</td>
+                <td className={cn(cell, num, 'border-t border-foreground/50')}>{money(g.total)}</td>
+              </tr>
+            )}
           </Fragment>
         ))}
       </tbody>
@@ -61,11 +65,58 @@ function Side({ title, groups, total, totalLabel }: { title: string; groups: Mon
         <tr className="border-t border-foreground/60 font-semibold">
           <td className={cell} />
           <td className={cell}>{totalLabel}</td>
-          <td className={cell} />
           <td className={cn(cell, num)}>{money(total)}</td>
         </tr>
       </tfoot>
     </table>
+  )
+}
+
+/** Rekap total per kelompok pemasukan & pengeluaran, plus selisihnya. */
+function GroupRecap({ data }: { data: MonthlyDetail }) {
+  const section = (title: string, groups: MonthlyDetailGroup[], total: number) => (
+    <>
+      <tr className="bg-primary/10 font-semibold">
+        <td colSpan={2} className="px-2 py-1">
+          {title}
+        </td>
+      </tr>
+      {groups.map((g) => (
+        <tr key={g.group} className="border-b border-dotted border-primary/20">
+          <td className="py-0.5 pr-1.5 pl-4">{g.group}</td>
+          <td className={num}>{money(g.total)}</td>
+        </tr>
+      ))}
+      <tr className="font-semibold">
+        <td className="px-1.5 py-1 text-right">Total {title}</td>
+        <td className={cn(num, 'border-t border-primary/60 py-1')}>{money(total)}</td>
+      </tr>
+    </>
+  )
+  const diff = data.total_income - data.total_expense
+
+  return (
+    <div className="mt-8 overflow-hidden rounded-lg border-2 border-primary bg-primary/5 break-inside-avoid print:mt-6">
+      <table className="w-full text-sm print:text-[11px]">
+        <thead>
+          <tr className="bg-primary text-primary-foreground">
+            <th colSpan={2} className="py-1.5 font-bold uppercase tracking-wide">
+              Rekap
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {section('Pemasukan', data.income, data.total_income)}
+          {section('Pengeluaran', data.expense, data.total_expense)}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-primary bg-primary/15 text-base font-bold print:text-[12px]">
+            <td className="px-2 py-1.5">Selisih (Pemasukan − Pengeluaran)</td>
+            <td className={cn(num, 'py-1.5', diff < 0 && 'text-destructive')}>{money(diff)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   )
 }
 
@@ -76,6 +127,9 @@ export default function MonthlyDetailPage() {
   const [groupAllowance, setGroupAllowance] = useState(true)
   const [hideClaimant, setHideClaimant] = useState(true)
   const [cashAccountId, setCashAccountId] = useState('')
+  const [showSummary, setShowSummary] = useState(true)
+  const [showGroupRecap, setShowGroupRecap] = useState(true)
+  const [showSignature, setShowSignature] = useState(true)
   const params = {
     month,
     cash_account_id: cashAccountId || undefined,
@@ -92,6 +146,9 @@ export default function MonthlyDetailPage() {
   const monthLabel = formatDate(`${month}-01`, 'MMMM yyyy')
   const monthName = formatDate(`${month}-01`, 'MMMM')
   const natal = data?.natal_accounts ?? []
+  const lineCount = (groups: MonthlyDetailGroup[]) => groups.reduce((n, g) => n + g.rows.length + (g.rows.length > 1 ? 2 : 1), 0)
+  const recapUnderExpense = data ? lineCount(data.expense) <= lineCount(data.income) : true
+  const recap = showGroupRecap && data ? <GroupRecap data={data} /> : null
 
   return (
     <>
@@ -112,6 +169,18 @@ export default function MonthlyDetailPage() {
           <label className="flex items-center gap-2">
             <input type="checkbox" className="size-4 accent-primary" checked={hideClaimant} onChange={(e) => setHideClaimant(e.target.checked)} />
             Sembunyikan nama pengklaim
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={showSummary} onChange={(e) => setShowSummary(e.target.checked)} />
+            Tampilkan rekap saldo & Kas Natal
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={showGroupRecap} onChange={(e) => setShowGroupRecap(e.target.checked)} />
+            Tampilkan rekap per kelompok
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={showSignature} onChange={(e) => setShowSignature(e.target.checked)} />
+            Tampilkan tanda tangan
           </label>
         </div>
         <p className="self-center text-xs text-muted-foreground">Nama gereja & penandatangan diatur di menu Setting.</p>
@@ -134,74 +203,84 @@ export default function MonthlyDetailPage() {
               </header>
 
               <div className="grid items-start gap-4 lg:grid-cols-2 print:grid-cols-2 print:gap-2">
-                <Side title="Pemasukan" groups={data.income} total={data.total_income} totalLabel="Total Pemasukan" />
-                <Side title="Pengeluaran" groups={data.expense} total={data.total_expense} totalLabel="Total Pengeluaran" />
+                <div className="grid content-start gap-4 print:gap-2">
+                  <Side title="Pemasukan" groups={data.income} total={data.total_income} totalLabel="Total Pemasukan" />
+                  {!recapUnderExpense && recap}
+                </div>
+                <div className="grid content-start gap-4 print:gap-2">
+                  <Side title="Pengeluaran" groups={data.expense} total={data.total_expense} totalLabel="Total Pengeluaran" />
+                  {recapUnderExpense && recap}
+                </div>
               </div>
 
-              <div className="grid gap-6 text-sm sm:grid-cols-2 print:grid-cols-2 print:text-[12px] break-inside-avoid">
-                <table className="w-full max-w-sm">
-                  <tbody>
-                    <tr className="font-semibold">
-                      <td className="py-1">Saldo Awal {monthName}</td>
-                      <td className={num}>{money(data.opening_balance)}</td>
-                    </tr>
-                    <tr>
-                      <td className="pt-3">Total Pemasukan</td>
-                      <td className={cn(num, 'pt-3')}>{money(data.total_income)}</td>
-                    </tr>
-                    <tr>
-                      <td>Total Pengeluaran</td>
-                      <td className={num}>{money(data.total_expense)}</td>
-                    </tr>
-                    <tr className="border-t border-foreground/60 font-semibold">
-                      <td className="py-1">Saldo Akhir {monthName}</td>
-                      <td className={num}>{money(data.closing_balance)}</td>
-                    </tr>
-                    <tr className="text-xs text-muted-foreground print:text-foreground">
-                      <td className="pt-2">{data.operational.net < 0 ? 'Defisit' : 'Surplus'} operasional</td>
-                      <td className={cn(num, 'pt-2')}>{money(data.operational.net)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                {natal.map((a) => (
-                  <table key={a.id} className="w-full max-w-sm self-start border border-foreground/60">
+              {showSummary && (
+                <div className="grid gap-6 text-sm sm:grid-cols-2 print:grid-cols-2 print:text-[12px] break-inside-avoid">
+                  <table className="w-full max-w-sm">
                     <tbody>
-                      <tr className="border-b border-foreground/60">
-                        <td colSpan={2} className="px-2 py-1 font-semibold">
-                          {a.name}
-                        </td>
+                      <tr className="font-semibold">
+                        <td className="py-1">Saldo Awal {monthName}</td>
+                        <td className={num}>{money(data.opening_balance)}</td>
                       </tr>
                       <tr>
-                        <td className="px-2 pt-1">Saldo awal</td>
-                        <td className={cn(num, 'pt-1')}>{money(a.opening_balance)}</td>
+                        <td className="pt-3">Total Pemasukan</td>
+                        <td className={cn(num, 'pt-3')}>{money(data.total_income)}</td>
                       </tr>
                       <tr>
-                        <td className="px-2">Masuk</td>
-                        <td className={num}>{money(a.income)}</td>
-                      </tr>
-                      <tr>
-                        <td className="px-2">Keluar</td>
-                        <td className={num}>{money(a.expense)}</td>
+                        <td>Total Pengeluaran</td>
+                        <td className={num}>{money(data.total_expense)}</td>
                       </tr>
                       <tr className="border-t border-foreground/60 font-semibold">
-                        <td className="px-2 py-1">Saldo akhir</td>
-                        <td className={cn(num, 'py-1')}>{money(a.closing_balance)}</td>
+                        <td className="py-1">Saldo Akhir {monthName}</td>
+                        <td className={num}>{money(data.closing_balance)}</td>
+                      </tr>
+                      <tr className="text-xs text-muted-foreground print:text-foreground">
+                        <td className="pt-2">{data.operational.net < 0 ? 'Defisit' : 'Surplus'} operasional</td>
+                        <td className={cn(num, 'pt-2')}>{money(data.operational.net)}</td>
                       </tr>
                     </tbody>
                   </table>
-                ))}
-              </div>
 
-              <section className="mt-2 grid grid-cols-2 gap-8 text-center text-sm break-inside-avoid">
-                <p className="col-span-2 text-right">{formatDate(data.period.end_date, 'd MMMM yyyy')}</p>
-                {data.header.signers.map((s) => (
-                  <div key={s.title} className="grid gap-16">
-                    <p>{s.title}</p>
-                    <p className="font-semibold underline underline-offset-4">{s.name || '( ............................ )'}</p>
-                  </div>
-                ))}
-              </section>
+                  {natal.map((a) => (
+                    <table key={a.id} className="w-full max-w-sm self-start border border-foreground/60">
+                      <tbody>
+                        <tr className="border-b border-foreground/60">
+                          <td colSpan={2} className="px-2 py-1 font-semibold">
+                            {a.name}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="px-2 pt-1">Saldo awal</td>
+                          <td className={cn(num, 'pt-1')}>{money(a.opening_balance)}</td>
+                        </tr>
+                        <tr>
+                          <td className="px-2">Masuk</td>
+                          <td className={num}>{money(a.income)}</td>
+                        </tr>
+                        <tr>
+                          <td className="px-2">Keluar</td>
+                          <td className={num}>{money(a.expense)}</td>
+                        </tr>
+                        <tr className="border-t border-foreground/60 font-semibold">
+                          <td className="px-2 py-1">Saldo akhir</td>
+                          <td className={cn(num, 'py-1')}>{money(a.closing_balance)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  ))}
+                </div>
+              )}
+
+              {showSignature && (
+                <section className="mt-2 grid grid-cols-2 gap-8 text-center text-sm break-inside-avoid">
+                  <p className="col-span-2 text-right">{formatDate(data.period.end_date, 'd MMMM yyyy')}</p>
+                  {data.header.signers.map((s) => (
+                    <div key={s.title} className="grid gap-16">
+                      <p>{s.title}</p>
+                      <p className="font-semibold underline underline-offset-4">{s.name || '( ............................ )'}</p>
+                    </div>
+                  ))}
+                </section>
+              )}
             </>
           )}
         </CardContent>
